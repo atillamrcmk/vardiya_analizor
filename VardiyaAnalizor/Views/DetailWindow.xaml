@@ -1,0 +1,36 @@
+<Window x:Class="VardiyaAnalizor.Views.DetailWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:models="clr-namespace:VardiyaAnalizor.Models"
+        mc:Ignorable="d"
+        Title="Kayıt Detayı" Height="520" Width="980"
+        WindowStartupLocation="CenterOwner">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="{Binding PersonelAdiSoyadi}" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding Summary}" Foreground="#555" Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <DataGrid Grid.Row="1" ItemsSource="{Binding SourceRecords}" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserSortColumns="True" RowHeight="30" FontSize="14">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Gün" Binding="{Binding SourceDay}" Width="80"/>
+                <DataGridTextColumn Header="Giriş" Binding="{Binding GirisDateTime}" Width="170"/>
+                <DataGridTextColumn Header="Çıkış" Binding="{Binding CikisDateTime}" Width="170"/>
+                <DataGridTextColumn Header="Giriş Tarihi (Text)" Binding="{Binding SourceRaw.GirisTarihiText}" Width="150"/>
+                <DataGridTextColumn Header="Giriş Saati (Text)" Binding="{Binding SourceRaw.GirisSaatiText}" Width="140"/>
+                <DataGridTextColumn Header="Çıkış Tarihi (Text)" Binding="{Binding SourceRaw.CikisTarihiText}" Width="150"/>
+                <DataGridTextColumn Header="Çıkış Saati (Text)" Binding="{Binding SourceRaw.CikisSaatiText}" Width="140"/>
+                <DataGridTextColumn Header="Parse Notu" Binding="{Binding ParseNotu}" Width="*"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </Grid>
+</Window>
+

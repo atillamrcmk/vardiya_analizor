@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+*.pdb
+*.log
+*.cache
+*.tmp
+*.bak
+*.nupkg
+*.snupkg
+artifacts/
