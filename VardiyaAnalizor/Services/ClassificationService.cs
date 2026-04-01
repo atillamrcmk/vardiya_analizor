@@ -12,13 +12,16 @@ public sealed class ClassificationService
         _options = options ?? new ClassificationOptions();
     }
 
-    public IReadOnlyList<ClassifiedRecord> ClassifyPerson(string personName, IReadOnlyList<ParsedRecord> records)
+    public IReadOnlyList<ClassifiedRecord> ClassifyPerson(
+        string personName,
+        IReadOnlyList<ParsedRecord> records,
+        IReadOnlyList<DateOnly> sortedDistinctDates)
     {
         var result = new List<ClassifiedRecord>();
 
         // ParseNotu olanları her durumda "şüpheli" adayları olarak ayrıca işaretleyelim,
         // ama mümkünse yine de kayıt üretmeye çalışacağız.
-        var recs = records.OrderBy(r => r.SourceDay).ThenBy(r => r.GirisDateTime ?? r.CikisDateTime ?? DateTime.MinValue).ToList();
+        var recs = records.OrderBy(r => r.DayIndex).ThenBy(r => r.GirisDateTime ?? r.CikisDateTime ?? DateTime.MinValue).ToList();
 
         // 1) Aynı satırda aynı gün giriş+çıkış -> gündüz veya (gündüz başlayan) vardiya
         var used = new HashSet<ParsedRecord>();
@@ -36,15 +39,16 @@ public sealed class ClassificationService
 
                 if (!durationSuspicious && !parseSuspicious)
                 {
-                    if (duration >= _options.MinDayWorkDuration && duration <= _options.MaxDayWorkDuration)
-                    {
-                        tip = SiniflandirmaTipi.Gunduz;
-                        aciklama = "Aynı gün giriş/çıkış (gündüz mesai).";
-                    }
-                    else if (duration >= _options.MinLongDayShiftDuration && duration <= _options.MaxLongDayShiftDuration)
+                    // 10 saati aşan aynı gün mesaisi vardiya; tam 10 saat ve altı (5–10h) gündüz.
+                    if (duration > _options.MaxGunduzSameDayDuration && duration <= _options.MaxLongDayShiftDuration)
                     {
                         tip = SiniflandirmaTipi.Vardiya;
                         aciklama = "Aynı gün başlayıp akşama uzayan çalışma (vardiya).";
+                    }
+                    else if (duration >= _options.MinDayWorkDuration && duration <= _options.MaxGunduzSameDayDuration)
+                    {
+                        tip = SiniflandirmaTipi.Gunduz;
+                        aciklama = "Aynı gün giriş/çıkış (gündüz mesai).";
                     }
                     else
                     {
@@ -70,139 +74,247 @@ public sealed class ClassificationService
                     SiniflandirmaTipi = tip,
                     VardiyaTuru = tip == SiniflandirmaTipi.Vardiya ? VardiyaTuru.Gunduz : null,
                     Aciklama = aciklama,
-                    SourceInfo = $"{r.SourceDay}",
+                    SourceInfo = DayLabel(r, sortedDistinctDates),
                     SourceRecords = new[] { r }
                 });
             }
         }
 
-        // 2) Gece vardiyası (kritik kural): Gün1 akşam giriş + Gün2 sabah "giriş" (aslında çıkış)
-        // Not: Parmak izi sistemi 00:00 sonrası yeni gün başlattığı için sabah kaydı "giriş" sütunlarında gelebilir.
-        var gun1EveningEntries = recs
-            .Where(r => r.SourceDay == SourceDay.Gun1 && r.GirisDateTime is not null && r.CikisDateTime is null)
-            .Where(r => IsWithin(r.GirisDateTime!.Value.TimeOfDay, _options.NightEntryStart, _options.NightEntryEnd))
-            .ToList();
-
-        var gun2MorningEntriesAsExit = recs
-            .Where(r => r.SourceDay == SourceDay.Gun2 && r.GirisDateTime is not null && r.CikisDateTime is null)
-            .Where(r => IsWithin(r.GirisDateTime!.Value.TimeOfDay, _options.MorningExitStart, _options.MorningExitEnd))
-            .ToList();
-
-        var matchedGun2Morning = new HashSet<ParsedRecord>();
-        foreach (var g1 in gun1EveningEntries)
+        // 1b) Aynı satırda giriş ve çıkış farklı günlerde (parmak izi raporunda sık: akşam giriş, ertesi gün sabah çıkış)
+        foreach (var r in recs)
         {
-            var g1In = g1.GirisDateTime!.Value;
-
-            ParsedRecord? best = null;
-            TimeSpan bestDelta = TimeSpan.MaxValue;
-
-            foreach (var g2 in gun2MorningEntriesAsExit)
-            {
-                if (matchedGun2Morning.Contains(g2))
-                    continue;
-
-                var g2AsOut = g2.GirisDateTime!.Value; // kritik: sabah "giriş" -> çıkış gibi yorumlanır
-                var delta = g2AsOut - g1In;
-                if (delta <= TimeSpan.Zero)
-                    continue;
-
-                if (delta < bestDelta)
-                {
-                    bestDelta = delta;
-                    best = g2;
-                }
-            }
-
-            if (best is null)
+            if (used.Contains(r))
+                continue;
+            if (r.GirisDateTime is null || r.CikisDateTime is null)
+                continue;
+            if (r.GirisDateTime.Value.Date == r.CikisDateTime.Value.Date)
                 continue;
 
-            matchedGun2Morning.Add(best);
-            used.Add(g1);
-            used.Add(best);
+            used.Add(r);
+            var duration = r.CikisDateTime.Value - r.GirisDateTime.Value;
+            var parseSuspicious = !string.IsNullOrWhiteSpace(r.ParseNotu);
 
-            var parseNote = AppendNotes(g1.ParseNotu, best.ParseNotu);
-            var suspiciousDuration = bestDelta < _options.MinNightShiftDuration || bestDelta > _options.MaxNightShiftDuration;
-            var suspicious = suspiciousDuration || !string.IsNullOrWhiteSpace(parseNote) ||
-                            bestDelta < _options.MinAcceptableDuration || bestDelta > _options.MaxAcceptableDuration;
+            if (duration <= TimeSpan.Zero || duration > _options.MaxCrossDayDuration)
+            {
+                result.Add(new ClassifiedRecord
+                {
+                    PersonelAdiSoyadi = personName,
+                    GirisDateTime = r.GirisDateTime,
+                    CikisDateTime = r.CikisDateTime,
+                    GirisKapisi = r.GirisKapisi,
+                    CikisKapisi = r.CikisKapisi,
+                    ToplamSure = duration,
+                    SiniflandirmaTipi = SiniflandirmaTipi.Supheli,
+                    VardiyaTuru = null,
+                    Aciklama = duration <= TimeSpan.Zero
+                        ? "Farklı gün giriş/çıkış ama çıkış girişten önce veya eşit."
+                        : $"Farklı gün giriş/çıkış ama süre çok uzun: {duration.TotalHours:0.#} saat.",
+                    SourceInfo = DayLabel(r, sortedDistinctDates),
+                    SourceRecords = new[] { r }
+                });
+                continue;
+            }
+
+            // Üst sınır yukarıda MaxCrossDayDuration ile; burada yalnızca çok kısa süreleri şüpheli sayıyoruz.
+            var durationSuspicious = duration < _options.MinAcceptableDuration;
+
+            var tip = SiniflandirmaTipi.Supheli;
+            var aciklama = "Farklı gün giriş/çıkış (tek satır).";
+            VardiyaTuru? vt = null;
+
+            if (!durationSuspicious && !parseSuspicious)
+            {
+                var guessed = GuessVardiyaTuru(r.GirisDateTime, r.CikisDateTime);
+                if (guessed == VardiyaTuru.Gece &&
+                    duration >= _options.MinNightShiftDuration &&
+                    duration <= _options.MaxNightShiftDuration)
+                {
+                    tip = SiniflandirmaTipi.Vardiya;
+                    vt = VardiyaTuru.Gece;
+                    aciklama = "Gece vardiyası: giriş ve çıkış farklı gün (tek satır).";
+                }
+                else if (duration > _options.MaxGunduzSameDayDuration && duration <= _options.MaxLongDayShiftDuration)
+                {
+                    tip = SiniflandirmaTipi.Vardiya;
+                    vt = VardiyaTuru.Gunduz;
+                    aciklama = "Uzun vardiya: giriş ve çıkış farklı gün (tek satır).";
+                }
+                else if (duration >= _options.MinDayWorkDuration && duration <= _options.MaxGunduzSameDayDuration)
+                {
+                    tip = SiniflandirmaTipi.Gunduz;
+                    aciklama = "Gündüz mesai: çıkış ertesi güne taşmış (tek satır).";
+                }
+                else
+                {
+                    aciklama = $"Farklı gün giriş/çıkış; süre ({duration:hh\\:mm}) tipik aralıklara uymuyor.";
+                }
+            }
+            else
+            {
+                aciklama = durationSuspicious
+                    ? $"Farklı gün giriş/çıkış ama süre şüpheli: {duration:hh\\:mm}."
+                    : "Farklı gün giriş/çıkış var ama tarih/saat parse notu mevcut.";
+            }
 
             result.Add(new ClassifiedRecord
             {
                 PersonelAdiSoyadi = personName,
-                GirisDateTime = g1In,
-                CikisDateTime = best.GirisDateTime, // sabah "giriş" zamanı çıkış olarak yazılır
-                GirisKapisi = g1.GirisKapisi,
-                CikisKapisi = best.CikisKapisi ?? best.GirisKapisi,
-                ToplamSure = bestDelta,
-                SiniflandirmaTipi = suspicious ? SiniflandirmaTipi.Supheli : SiniflandirmaTipi.Vardiya,
-                VardiyaTuru = suspicious ? null : VardiyaTuru.Gece,
-                Aciklama = suspicious
-                    ? $"Gece vardiyası aday eşleşti (Gün2 sabah kaydı çıkış sayıldı) ama süre/parse şüpheli: {bestDelta:hh\\:mm}."
-                    : "Gece vardiyası: Gün1 akşam giriş + Gün2 sabah kaydı (sistemde giriş görünse bile çıkış sayıldı).",
-                SourceInfo = "Gun1 (Giriş) + Gun2 (Sabah kaydı=Çıkış)",
-                SourceRecords = new[] { g1, best }
+                GirisDateTime = r.GirisDateTime,
+                CikisDateTime = r.CikisDateTime,
+                GirisKapisi = r.GirisKapisi,
+                CikisKapisi = r.CikisKapisi,
+                ToplamSure = duration,
+                SiniflandirmaTipi = tip,
+                VardiyaTuru = vt,
+                Aciklama = aciklama,
+                SourceInfo = DayLabel(r, sortedDistinctDates),
+                SourceRecords = new[] { r }
             });
         }
 
-        // 3) Klasik vardiya: Gun1 giriş var çıkış yok + Gun2 çıkış var (giriş yok/boş) -> birleştir
-        var gun1Candidates = recs.Where(r => r.SourceDay == SourceDay.Gun1 && r.GirisDateTime is not null && r.CikisDateTime is null).ToList();
-        var gun2Candidates = recs.Where(r => r.SourceDay == SourceDay.Gun2 && r.CikisDateTime is not null && r.GirisDateTime is null).ToList();
-
-        // Aynı kişi için birden fazla aday varsa "en mantıklı" eşleştirmeyi seçelim (en kısa pozitif fark).
-        // Eşleşmeyenler şüpheliye düşer.
-        var matchedGun2 = new HashSet<ParsedRecord>();
-
-        foreach (var g1 in gun1Candidates)
+        // 2) Gece vardiyası: ardışık takvim günleri (D → D+1): D akşam giriş + (D+1) sabah "giriş" = çıkış
+        // Not: Parmak izi sisteminde sabah kaydı giriş sütununda gelebilir.
+        var matchedGun2MorningGlobal = new HashSet<ParsedRecord>();
+        for (var i = 0; i < sortedDistinctDates.Count - 1; i++)
         {
-            if (g1.GirisDateTime is null)
+            if (sortedDistinctDates[i + 1] != sortedDistinctDates[i].AddDays(1))
                 continue;
 
-            ParsedRecord? best = null;
-            TimeSpan bestDelta = TimeSpan.MaxValue;
+            var gun1EveningEntries = recs
+                .Where(r => r.DayIndex == i && r.GirisDateTime is not null && r.CikisDateTime is null)
+                .Where(r => IsWithin(r.GirisDateTime!.Value.TimeOfDay, _options.NightEntryStart, _options.NightEntryEnd))
+                .ToList();
 
-            foreach (var g2 in gun2Candidates)
+            var gun2MorningEntriesAsExit = recs
+                .Where(r => r.DayIndex == i + 1 && r.GirisDateTime is not null && r.CikisDateTime is null)
+                .Where(r => IsWithin(r.GirisDateTime!.Value.TimeOfDay, _options.MorningExitStart, _options.MorningExitEnd))
+                .ToList();
+
+            foreach (var g1 in gun1EveningEntries)
             {
-                if (matchedGun2.Contains(g2))
-                    continue;
-                if (g2.CikisDateTime is null)
+                if (used.Contains(g1))
                     continue;
 
-                var delta = g2.CikisDateTime.Value - g1.GirisDateTime.Value;
-                if (delta <= TimeSpan.Zero)
-                    continue;
+                var g1In = g1.GirisDateTime!.Value;
 
-                if (delta < bestDelta)
+                ParsedRecord? best = null;
+                TimeSpan bestDelta = TimeSpan.MaxValue;
+
+                foreach (var g2 in gun2MorningEntriesAsExit)
                 {
-                    bestDelta = delta;
-                    best = g2;
-                }
-            }
+                    if (matchedGun2MorningGlobal.Contains(g2))
+                        continue;
 
-            if (best is null)
+                    var g2AsOut = g2.GirisDateTime!.Value;
+                    var delta = g2AsOut - g1In;
+                    if (delta <= TimeSpan.Zero)
+                        continue;
+
+                    if (delta < bestDelta)
+                    {
+                        bestDelta = delta;
+                        best = g2;
+                    }
+                }
+
+                if (best is null)
+                    continue;
+
+                matchedGun2MorningGlobal.Add(best);
+                used.Add(g1);
+                used.Add(best);
+
+                var parseNote = AppendNotes(g1.ParseNotu, best.ParseNotu);
+                var suspiciousDuration = bestDelta < _options.MinNightShiftDuration || bestDelta > _options.MaxNightShiftDuration;
+                var suspicious = suspiciousDuration || !string.IsNullOrWhiteSpace(parseNote) ||
+                                   bestDelta < _options.MinAcceptableDuration || bestDelta > _options.MaxAcceptableDuration;
+
+                var spanLabel = $"{sortedDistinctDates[i]:dd.MM.yyyy} akşam → {sortedDistinctDates[i + 1]:dd.MM.yyyy} sabah";
+                result.Add(new ClassifiedRecord
+                {
+                    PersonelAdiSoyadi = personName,
+                    GirisDateTime = g1In,
+                    CikisDateTime = best.GirisDateTime,
+                    GirisKapisi = g1.GirisKapisi,
+                    CikisKapisi = best.CikisKapisi ?? best.GirisKapisi,
+                    ToplamSure = bestDelta,
+                    SiniflandirmaTipi = suspicious ? SiniflandirmaTipi.Supheli : SiniflandirmaTipi.Vardiya,
+                    VardiyaTuru = suspicious ? null : VardiyaTuru.Gece,
+                    Aciklama = suspicious
+                        ? $"Gece vardiyası aday eşleşti (ertesi gün sabah kaydı çıkış sayıldı) ama süre/parse şüpheli: {bestDelta:hh\\:mm}."
+                        : "Gece vardiyası: akşam giriş + ertesi gün sabah kaydı (sistemde giriş görünse bile çıkış sayıldı).",
+                    SourceInfo = spanLabel,
+                    SourceRecords = new[] { g1, best }
+                });
+            }
+        }
+
+        // 3) Klasik vardiya: D günü giriş var çıkış yok + (D+1) çıkış var (giriş yok/boş) -> birleştir
+        var matchedGun2ExitGlobal = new HashSet<ParsedRecord>();
+        for (var i = 0; i < sortedDistinctDates.Count - 1; i++)
+        {
+            if (sortedDistinctDates[i + 1] != sortedDistinctDates[i].AddDays(1))
                 continue;
 
-            matchedGun2.Add(best);
-            used.Add(g1);
-            used.Add(best);
+            var gun1Candidates = recs.Where(r => r.DayIndex == i && r.GirisDateTime is not null && r.CikisDateTime is null).ToList();
+            var gun2Candidates = recs.Where(r => r.DayIndex == i + 1 && r.CikisDateTime is not null && r.GirisDateTime is null).ToList();
 
-            var suspiciousDuration = bestDelta < _options.MinAcceptableDuration || bestDelta > _options.MaxAcceptableDuration;
-            var parseNote = AppendNotes(g1.ParseNotu, best.ParseNotu);
-
-            result.Add(new ClassifiedRecord
+            foreach (var g1 in gun1Candidates)
             {
-                PersonelAdiSoyadi = personName,
-                GirisDateTime = g1.GirisDateTime,
-                CikisDateTime = best.CikisDateTime,
-                GirisKapisi = g1.GirisKapisi,
-                CikisKapisi = best.CikisKapisi,
-                ToplamSure = bestDelta,
-                SiniflandirmaTipi = suspiciousDuration || !string.IsNullOrWhiteSpace(parseNote) ? SiniflandirmaTipi.Supheli : SiniflandirmaTipi.Vardiya,
-                VardiyaTuru = (suspiciousDuration || !string.IsNullOrWhiteSpace(parseNote)) ? null : GuessVardiyaTuru(g1.GirisDateTime, best.CikisDateTime),
-                Aciklama = suspiciousDuration
-                    ? $"Gün1 giriş + Gün2 çıkış eşleşti ama süre şüpheli: {bestDelta:hh\\:mm}."
-                    : "Gün1 giriş + Gün2 çıkış eşleştirildi (vardiya).",
-                SourceInfo = $"Gun1 + Gun2",
-                SourceRecords = new[] { g1, best }
-            });
+                if (used.Contains(g1))
+                    continue;
+                if (g1.GirisDateTime is null)
+                    continue;
+
+                ParsedRecord? best = null;
+                TimeSpan bestDelta = TimeSpan.MaxValue;
+
+                foreach (var g2 in gun2Candidates)
+                {
+                    if (matchedGun2ExitGlobal.Contains(g2))
+                        continue;
+                    if (g2.CikisDateTime is null)
+                        continue;
+
+                    var delta = g2.CikisDateTime.Value - g1.GirisDateTime.Value;
+                    if (delta <= TimeSpan.Zero)
+                        continue;
+
+                    if (delta < bestDelta)
+                    {
+                        bestDelta = delta;
+                        best = g2;
+                    }
+                }
+
+                if (best is null)
+                    continue;
+
+                matchedGun2ExitGlobal.Add(best);
+                used.Add(g1);
+                used.Add(best);
+
+                var suspiciousDuration = bestDelta < _options.MinAcceptableDuration || bestDelta > _options.MaxAcceptableDuration;
+                var parseNote = AppendNotes(g1.ParseNotu, best.ParseNotu);
+
+                var spanLabel = $"{sortedDistinctDates[i]:dd.MM.yyyy} giriş → {sortedDistinctDates[i + 1]:dd.MM.yyyy} çıkış";
+                result.Add(new ClassifiedRecord
+                {
+                    PersonelAdiSoyadi = personName,
+                    GirisDateTime = g1.GirisDateTime,
+                    CikisDateTime = best.CikisDateTime,
+                    GirisKapisi = g1.GirisKapisi,
+                    CikisKapisi = best.CikisKapisi,
+                    ToplamSure = bestDelta,
+                    SiniflandirmaTipi = suspiciousDuration || !string.IsNullOrWhiteSpace(parseNote) ? SiniflandirmaTipi.Supheli : SiniflandirmaTipi.Vardiya,
+                    VardiyaTuru = (suspiciousDuration || !string.IsNullOrWhiteSpace(parseNote)) ? null : GuessVardiyaTuru(g1.GirisDateTime, best.CikisDateTime),
+                    Aciklama = suspiciousDuration
+                        ? $"İki günlük eşleşme ama süre şüpheli: {bestDelta:hh\\:mm}."
+                        : "İki günlük giriş/çıkış eşleştirildi (vardiya).",
+                    SourceInfo = spanLabel,
+                    SourceRecords = new[] { g1, best }
+                });
+            }
         }
 
         // 4) Kalanlar: eksik/şüpheli
@@ -224,7 +336,7 @@ public sealed class ClassificationService
                     SiniflandirmaTipi = SiniflandirmaTipi.AcikKayit,
                     VardiyaTuru = GuessOpenRecordVardiyaTuru(r),
                     Aciklama = openReason,
-                    SourceInfo = $"{r.SourceDay}",
+                    SourceInfo = DayLabel(r, sortedDistinctDates),
                     SourceRecords = new[] { r }
                 });
                 continue;
@@ -242,7 +354,7 @@ public sealed class ClassificationService
                 SiniflandirmaTipi = SiniflandirmaTipi.Supheli,
                 VardiyaTuru = null,
                 Aciklama = reason,
-                SourceInfo = $"{r.SourceDay}",
+                SourceInfo = DayLabel(r, sortedDistinctDates),
                 SourceRecords = new[] { r }
             });
         }
@@ -340,5 +452,12 @@ public sealed class ClassificationService
 
     private static string? AppendNotes(string? a, string? b)
         => string.IsNullOrWhiteSpace(a) ? b : (string.IsNullOrWhiteSpace(b) ? a : $"{a} | {b}");
+
+    private static string DayLabel(ParsedRecord r, IReadOnlyList<DateOnly> sortedDistinctDates)
+    {
+        if (sortedDistinctDates.Count > 0 && r.DayIndex >= 0 && r.DayIndex < sortedDistinctDates.Count)
+            return $"Gün {r.DayIndex + 1} ({sortedDistinctDates[r.DayIndex]:dd.MM.yyyy})";
+        return $"Gün {r.DayIndex + 1}";
+    }
 }
 

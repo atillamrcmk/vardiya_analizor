@@ -21,7 +21,7 @@
         <DataGrid Grid.Row="1" ItemsSource="{Binding SourceRecords}" AutoGenerateColumns="False" IsReadOnly="True"
                   CanUserSortColumns="True" RowHeight="30" FontSize="14">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="Gün" Binding="{Binding SourceDay}" Width="80"/>
+                <DataGridTextColumn Header="Gün" Binding="{Binding GunEtiketi}" Width="80"/>
                 <DataGridTextColumn Header="Giriş" Binding="{Binding GirisDateTime}" Width="170"/>
                 <DataGridTextColumn Header="Çıkış" Binding="{Binding CikisDateTime}" Width="170"/>
                 <DataGridTextColumn Header="Giriş Tarihi (Text)" Binding="{Binding SourceRaw.GirisTarihiText}" Width="150"/>

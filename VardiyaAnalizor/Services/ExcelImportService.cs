@@ -20,7 +20,7 @@ public sealed class ExcelImportService
     ];
 
     public (IReadOnlyList<RawExcelRecord> Raw, IReadOnlyList<ParsedRecord> Parsed, IReadOnlyList<string> Logs)
-        Import(string filePath, SourceDay sourceDay)
+        Import(string filePath)
     {
         var logs = new List<string>();
         var raw = new List<RawExcelRecord>();
@@ -31,7 +31,13 @@ public sealed class ExcelImportService
             if (!File.Exists(filePath))
                 throw new FileNotFoundException("Excel dosyası bulunamadı.", filePath);
 
-            using var wb = new XLWorkbook(filePath);
+            // Excel dosyası başka süreçte (ör. Microsoft Excel) açıkken de okunabilsin diye paylaşımlı açılış
+            using var stream = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var wb = new XLWorkbook(stream);
             var ws = wb.Worksheets.FirstOrDefault();
             if (ws is null)
                 throw new InvalidOperationException("Excel dosyasında çalışma sayfası bulunamadı.");
@@ -65,15 +71,14 @@ public sealed class ExcelImportService
                     CikisTarihiText = TextNormalize.NullIfWhiteSpace(GetCellText(row, 5)),
                     CikisSaatiText = TextNormalize.NullIfWhiteSpace(GetCellText(row, 6)),
                     CikisKapisi = TextNormalize.NullIfWhiteSpace(GetCellText(row, 7)),
-                    IcerideKalmaSuresiText = TextNormalize.NullIfWhiteSpace(GetCellText(row, 8)),
-                    SourceDay = sourceDay
+                    IcerideKalmaSuresiText = TextNormalize.NullIfWhiteSpace(GetCellText(row, 8))
                 };
                 raw.Add(rawRecord);
 
                 parsed.Add(Parse(rawRecord));
             }
 
-            logs.Add($"{sourceDay}: {raw.Count} satır okundu.");
+            logs.Add($"{raw.Count} satır okundu.");
         }
         catch (Exception ex)
         {
@@ -92,9 +97,24 @@ public sealed class ExcelImportService
             var actual = headerRow.Cell(col).GetString().Trim();
             var expected = ExpectedHeaders[i];
 
-            if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
-                logs.Add($"Uyarı: Başlık {col}. sütunda beklenen '{expected}', gelen '{actual}'.");
+            if (HeadersMatch(actual, expected))
+                continue;
+
+            logs.Add($"Uyarı: Başlık {col}. sütunda beklenen '{expected}', gelen '{actual}'.");
         }
+    }
+
+    private static bool HeadersMatch(string actual, string expected)
+    {
+        if (string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Bazı raporlarda "İçeride" yerine "İçerde" yazılıyor (aynı sütun anlamı)
+        if (string.Equals(expected, "İçeride Kalma Süresi", StringComparison.Ordinal) &&
+            string.Equals(actual, "İçerde Kalma Süresi", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return false;
     }
 
     private static string GetCellText(IXLRow row, int col)
@@ -158,7 +178,7 @@ public sealed class ExcelImportService
             GirisKapisi = raw.GirisKapisi,
             CikisKapisi = raw.CikisKapisi,
             IcerideKalmaSuresiText = raw.IcerideKalmaSuresiText,
-            SourceDay = raw.SourceDay,
+            DayIndex = 0,
             ParseNotu = note,
             SourceRaw = raw
         };

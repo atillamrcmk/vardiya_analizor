@@ -13,7 +13,5 @@ public sealed class RawExcelRecord
     public string? CikisKapisi { get; init; }
 
     public string? IcerideKalmaSuresiText { get; init; }
-
-    public SourceDay SourceDay { get; init; }
 }
 

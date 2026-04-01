@@ -8,6 +8,7 @@ public sealed class ExportService
 {
     private const string KurumAdi = "Aziziye 2 Nolu Y Tipi Kapalı Ceza İnfaz Kurumu";
 
+    /// <param name="personelFiltreNotu">Doluysa Excel özet satırına yazılır; satırlar zaten filtrelenmiş listelerden gelmelidir.</param>
     public void ExportToExcel(
         string filePath,
         IReadOnlyList<ClassifiedRecord> tumKayitlar,
@@ -16,20 +17,21 @@ public sealed class ExportService
         IReadOnlyList<ClassifiedRecord> gunduzVardiyasi,
         IReadOnlyList<ClassifiedRecord> acikKayitlar,
         IReadOnlyList<ClassifiedRecord> gunduz,
-        IReadOnlyList<ClassifiedRecord> supheli)
+        IReadOnlyList<ClassifiedRecord> supheli,
+        string? personelFiltreNotu = null)
     {
         using var wb = new XLWorkbook();
 
         var vardiyaPersonelSayisi = CountDistinctPersons(vardiyalilar);
         var gunduzPersonelSayisi = CountDistinctPersons(gunduz);
 
-        WriteSheet(wb, "TumKayitlar", tumKayitlar, vardiyaPersonelSayisi, gunduzPersonelSayisi);
-        WriteSheet(wb, "Vardiyalilar", vardiyalilar, vardiyaPersonelSayisi, gunduzPersonelSayisi);
-        WriteSheet(wb, "GeceVardiyasi", geceVardiyasi, vardiyaPersonelSayisi, gunduzPersonelSayisi);
-        WriteSheet(wb, "GunduzVardiyasi", gunduzVardiyasi, vardiyaPersonelSayisi, gunduzPersonelSayisi);
-        WriteSheet(wb, "AcikKayitlar", acikKayitlar, vardiyaPersonelSayisi, gunduzPersonelSayisi);
-        WriteSheet(wb, "Gunduz", gunduz, vardiyaPersonelSayisi, gunduzPersonelSayisi);
-        WriteSheet(wb, "Supheli", supheli, vardiyaPersonelSayisi, gunduzPersonelSayisi);
+        WriteSheet(wb, "TumKayitlar", tumKayitlar, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
+        WriteSheet(wb, "Vardiyalilar", vardiyalilar, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
+        WriteSheet(wb, "GeceVardiyasi", geceVardiyasi, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
+        WriteSheet(wb, "GunduzVardiyasi", gunduzVardiyasi, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
+        WriteSheet(wb, "AcikKayitlar", acikKayitlar, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
+        WriteSheet(wb, "Gunduz", gunduz, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
+        WriteSheet(wb, "Supheli", supheli, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
 
         wb.SaveAs(filePath);
     }
@@ -39,14 +41,18 @@ public sealed class ExportService
         string sheetName,
         IReadOnlyList<ClassifiedRecord> data,
         int vardiyaPersonelSayisi,
-        int gunduzPersonelSayisi)
+        int gunduzPersonelSayisi,
+        string? personelFiltreNotu)
     {
         var ws = wb.Worksheets.Add(sheetName);
 
         // Kurumsal ibare + üretim zamanı
         ws.Cell(1, 1).Value = KurumAdi;
         ws.Cell(2, 1).Value = $"Rapor Tarihi: {DateTime.Now:dd.MM.yyyy HH:mm}";
-        ws.Cell(3, 1).Value = $"Özet (bu rapor için): Vardiya Personeli: {vardiyaPersonelSayisi} | Gündüz Personeli: {gunduzPersonelSayisi}";
+        var ozet = $"Özet (bu rapor için): Vardiya Personeli: {vardiyaPersonelSayisi} | Gündüz Personeli: {gunduzPersonelSayisi}";
+        if (!string.IsNullOrWhiteSpace(personelFiltreNotu))
+            ozet += $" | Personel filtresi aktif: «{personelFiltreNotu}» (yalnızca eşleşen satırlar)";
+        ws.Cell(3, 1).Value = ozet;
         ws.Range(1, 1, 1, 10).Merge();
         ws.Range(2, 1, 2, 10).Merge();
         ws.Range(3, 1, 3, 10).Merge();

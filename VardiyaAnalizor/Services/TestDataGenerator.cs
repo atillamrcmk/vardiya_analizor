@@ -1,60 +1,41 @@
 using System.IO;
 using ClosedXML.Excel;
-using VardiyaAnalizor.Helpers;
-using VardiyaAnalizor.Models;
 
 namespace VardiyaAnalizor.Services;
 
 public sealed class TestDataGenerator
 {
+    /// <summary>İki günlük örnek veriyi tek xlsx içinde üretir (çok günlük tek dosya senaryosu).</summary>
     public void CreateSampleExcels(string outputFolder)
     {
         Directory.CreateDirectory(outputFolder);
 
-        var gun1 = Path.Combine(outputFolder, "Gun1_Ornek.xlsx");
-        var gun2 = Path.Combine(outputFolder, "Gun2_Ornek.xlsx");
+        var combined = Path.Combine(outputFolder, "Ornek_CokGunlu.xlsx");
 
-        WriteDay(gun1, SourceDay.Gun1, new[]
+        var rows = new[]
         {
-            // 1) Ahmet Yılmaz - vardiya adayı (giriş var, çıkış yok)
+            // Ahmet Yılmaz - gece vardiyası (30 akşam + 31 sabah giriş=çıkış)
             new object?[] { "Ahmet Yılmaz", "30.03.2026", "20:00", "A Kapısı", "", "", "", "" },
-
-            // 2) Mehmet Demir - gündüz
-            new object?[] { "Mehmet Demir", "30.03.2026", "08:05", "Ana Kapı", "30.03.2026", "17:00", "Ana Kapı", "08:55" },
-
-            // 3) Ali Can - vardiya adayı (giriş var, çıkış yok)
-            new object?[] { "Ali Can", "30.03.2026", "19:50", "A Kapısı", "", "", "", "" },
-
-            // 4) Eksik kayıt: sadece giriş
-            new object?[] { "Eksik Personel", "30.03.2026", "09:10", "B Kapısı", "", "", "", "" },
-
-            // 5) Bugün+yarın rutininde açık kayıt örneği (akşam başlar, çıkış yarın sabah)
-            new object?[] { "Acik Vardiya", "30.03.2026", "20:00", "C Kapısı", "", "", "", "" },
-        });
-
-        WriteDay(gun2, SourceDay.Gun2, new[]
-        {
-            // 1) Ahmet Yılmaz - sabah kaydı sistemde "giriş" gibi görünür ama aslında çıkıştır
             new object?[] { "Ahmet Yılmaz", "31.03.2026", "08:00", "A Kapısı", "", "", "", "" },
 
-            // 2) Mehmet Demir - gündüz ikinci gün
+            new object?[] { "Mehmet Demir", "30.03.2026", "08:05", "Ana Kapı", "30.03.2026", "17:00", "Ana Kapı", "08:55" },
             new object?[] { "Mehmet Demir", "31.03.2026", "08:03", "Ana Kapı", "31.03.2026", "17:02", "Ana Kapı", "08:59" },
 
-            // 3) Ali Can - sabah kaydı sistemde "giriş" gibi görünür ama aslında çıkıştır
+            new object?[] { "Ali Can", "30.03.2026", "19:50", "A Kapısı", "", "", "", "" },
             new object?[] { "Ali Can", "31.03.2026", "08:10", "A Kapısı", "", "", "", "" },
 
-            // 4) Eksik kayıt: sadece (sistemde) giriş
+            new object?[] { "Eksik Personel", "30.03.2026", "09:10", "B Kapısı", "", "", "", "" },
+            new object?[] { "Acik Vardiya", "30.03.2026", "20:00", "C Kapısı", "", "", "", "" },
             new object?[] { "Sadece Çıkış", "31.03.2026", "18:00", "B Kapısı", "", "", "", "" },
+        };
 
-            // 5) Açık vardiya için bugün sabah dosyasında henüz kapanış yok (bu kişi yarın sabah kapanacak)
-            // Bu satır burada yok; açık kayıt testini "dün akşam giriş var, bugün dosyasında kapanış yok" şeklinde görmek için eklenmedi.
-        });
+        WriteWorksheet(combined, rows);
     }
 
-    private static void WriteDay(string path, SourceDay day, IReadOnlyList<object?[]> rows)
+    private static void WriteWorksheet(string path, IReadOnlyList<object?[]> rows)
     {
         using var wb = new XLWorkbook();
-        var ws = wb.Worksheets.Add(day.ToString());
+        var ws = wb.Worksheets.Add("Rapor");
 
         var headers = new[]
         {
@@ -92,4 +73,3 @@ public sealed class TestDataGenerator
         wb.SaveAs(path);
     }
 }
-
