@@ -18,6 +18,8 @@ public sealed class ExportService
         IReadOnlyList<ClassifiedRecord> acikKayitlar,
         IReadOnlyList<ClassifiedRecord> gunduz,
         IReadOnlyList<ClassifiedRecord> supheli,
+        IReadOnlyList<ClassifiedRecord> calisiyor,
+        IReadOnlyList<ClassifiedRecord> girisYapmayan,
         string? personelFiltreNotu = null)
     {
         using var wb = new XLWorkbook();
@@ -31,6 +33,8 @@ public sealed class ExportService
         WriteSheet(wb, "GunduzVardiyasi", gunduzVardiyasi, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
         WriteSheet(wb, "AcikKayitlar", acikKayitlar, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
         WriteSheet(wb, "Gunduz", gunduz, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
+        WriteSheet(wb, "Calisiyor", calisiyor, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
+        WriteSheet(wb, "GirisYapmayan", girisYapmayan, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
         WriteSheet(wb, "Supheli", supheli, vardiyaPersonelSayisi, gunduzPersonelSayisi, personelFiltreNotu);
 
         wb.SaveAs(filePath);

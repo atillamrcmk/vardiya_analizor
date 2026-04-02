@@ -342,6 +342,34 @@ public sealed class ClassificationService
                 continue;
             }
 
+            // Son gün + gündüz giriş + çıkış yok → çalışıyor (şüpheli değil). Akşam (gece vardiyası) penceresi yukarıda «açık kayıt».
+            if (r.GirisDateTime is not null && r.CikisDateTime is null &&
+                string.IsNullOrWhiteSpace(r.ParseNotu) &&
+                sortedDistinctDates.Count > 0 &&
+                r.DayIndex == sortedDistinctDates.Count - 1)
+            {
+                var t = TimeOnly.FromDateTime(r.GirisDateTime.Value);
+                if (t >= _options.MorningExitStart && t < _options.NightEntryStart)
+                {
+                    result.Add(new ClassifiedRecord
+                    {
+                        PersonelAdiSoyadi = personName,
+                        GirisDateTime = r.GirisDateTime,
+                        CikisDateTime = null,
+                        GirisKapisi = r.GirisKapisi,
+                        CikisKapisi = null,
+                        ToplamSure = null,
+                        SiniflandirmaTipi = SiniflandirmaTipi.Calisiyor,
+                        VardiyaTuru = null,
+                        Aciklama =
+                            "Son gün: giriş var, çıkış henüz yok (iş yerinde / çalışıyor kabulü). Gece vardiyası akşam girişleri ayrıca «Açık kayıt» olarak işlenir.",
+                        SourceInfo = DayLabel(r, sortedDistinctDates),
+                        SourceRecords = new[] { r }
+                    });
+                    continue;
+                }
+            }
+
             var reason = BuildSuspiciousReason(r);
             result.Add(new ClassifiedRecord
             {
@@ -362,6 +390,7 @@ public sealed class ClassificationService
         return result
             .OrderByDescending(r => r.SiniflandirmaTipi == SiniflandirmaTipi.Vardiya)
             .ThenByDescending(r => r.SiniflandirmaTipi == SiniflandirmaTipi.Gunduz)
+            .ThenByDescending(r => r.SiniflandirmaTipi == SiniflandirmaTipi.Calisiyor)
             .ThenByDescending(r => r.SiniflandirmaTipi == SiniflandirmaTipi.AcikKayit)
             .ThenBy(r => r.GirisDateTime ?? r.CikisDateTime ?? DateTime.MinValue)
             .ToList();

@@ -128,7 +128,7 @@ public sealed class ExcelImportService
             return s;
 
         if (cell.DataType == XLDataType.DateTime)
-            return cell.GetDateTime().ToString("G", TrCulture.Culture);
+            return cell.GetDateTime().ToString("dd.MM.yyyy HH:mm", TrCulture.Culture);
 
         if (cell.DataType == XLDataType.Number)
         {

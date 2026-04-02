@@ -23,6 +23,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly LoggingService _loggingService = new();
     private readonly CalismaOzetiService _calismaOzetiService = new();
     private readonly PersonelAramaOzetiService _personelAramaOzetiService = new();
+    private readonly AktifPersonelListesiService _aktifPersonelListesiService = new();
 
     private string? _excelFilePath;
     public string? ExcelFilePath
@@ -35,6 +36,14 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    private string? _aktifPersonelFilePath;
+    /// <summary>İsteğe bağlı: son gün «giriş yapmayan» için aktif personel listesi (.xlsx).</summary>
+    public string? AktifPersonelFilePath
+    {
+        get => _aktifPersonelFilePath;
+        set => SetProperty(ref _aktifPersonelFilePath, value);
+    }
+
     public ObservableCollection<string> LogLines => _loggingService.Lines;
 
     public ObservableCollection<ParsedRecord> TumHamKayitlar { get; } = new();
@@ -45,6 +54,8 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<ClassifiedRecord> AcikKayitlar { get; } = new();
     public ObservableCollection<ClassifiedRecord> Gunduz { get; } = new();
     public ObservableCollection<ClassifiedRecord> Supheli { get; } = new();
+    public ObservableCollection<ClassifiedRecord> Calisiyor { get; } = new();
+    public ObservableCollection<ClassifiedRecord> GirisYapmayanlar { get; } = new();
 
     /// <summary>Filtrelenmiş görünümler (personel araması gridlere uygulanır).</summary>
     public ICollectionView TumKayitlarView { get; }
@@ -54,6 +65,8 @@ public sealed class MainViewModel : ObservableObject
     public ICollectionView GunduzView { get; }
     public ICollectionView SupheliView { get; }
     public ICollectionView AcikKayitlarView { get; }
+    public ICollectionView CalisiyorView { get; }
+    public ICollectionView GirisYapmayanlarView { get; }
 
     private string _personelArama = string.Empty;
     public string PersonelArama
@@ -106,6 +119,21 @@ public sealed class MainViewModel : ObservableObject
     }
 
     private int _supheliSayisi;
+    private int _calisiyorSayisi;
+    private int _girisYapmayanSayisi;
+
+    public int CalisiyorSayisi
+    {
+        get => _calisiyorSayisi;
+        set => SetProperty(ref _calisiyorSayisi, value);
+    }
+
+    public int GirisYapmayanSayisi
+    {
+        get => _girisYapmayanSayisi;
+        set => SetProperty(ref _girisYapmayanSayisi, value);
+    }
+
     private int _geceVardiyaSayisi;
     public int GeceVardiyaSayisi
     {
@@ -133,6 +161,7 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public RelayCommand ExcelSecCommand { get; }
+    public RelayCommand AktifPersonelSecCommand { get; }
     public AsyncRelayCommand AnalizEtCommand { get; }
     public RelayCommand TemizleCommand { get; }
     public RelayCommand ExcelAktarCommand { get; }
@@ -165,10 +194,14 @@ public sealed class MainViewModel : ObservableObject
         GunduzView = CreateClassifiedView(Gunduz);
         SupheliView = CreateClassifiedView(Supheli);
         AcikKayitlarView = CreateClassifiedView(AcikKayitlar);
+        CalisiyorView = CreateClassifiedView(Calisiyor);
+        GirisYapmayanlarView = CreateClassifiedView(GirisYapmayanlar);
 
         _loggingService.Info("Tek Excel dosyası seçin (içinde birden çok güne ait satırlar olabilir), ardından 'Analiz Et'.");
+        _loggingService.Info("İsteğe bağlı: İK aktif personel listesini seçerseniz, raporun son günü için girişi olmayanlar ayrı listelenir.");
 
         ExcelSecCommand = new RelayCommand(SelectExcel);
+        AktifPersonelSecCommand = new RelayCommand(SelectAktifPersonel);
         AnalizEtCommand = new AsyncRelayCommand(AnalyzeAsync, CanAnalyze);
         TemizleCommand = new RelayCommand(ClearAll);
         ExcelAktarCommand = new RelayCommand(Export, CanExport);
@@ -186,6 +219,20 @@ public sealed class MainViewModel : ObservableObject
         {
             ExcelFilePath = dlg.FileName;
             _loggingService.Info($"Dosya seçildi: {ExcelFilePath}");
+        }
+    }
+
+    private void SelectAktifPersonel()
+    {
+        var dlg = new OpenFileDialog
+        {
+            Filter = "Excel Dosyası (*.xlsx)|*.xlsx",
+            Title = "Aktif personel listesi (Excel) Seç"
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            AktifPersonelFilePath = dlg.FileName;
+            _loggingService.Info($"Aktif personel listesi seçildi: {AktifPersonelFilePath}");
         }
     }
 
@@ -227,6 +274,21 @@ public sealed class MainViewModel : ObservableObject
 
             _loggingService.Info($"Tespit edilen tekil gün sayısı: {sortedDates.Count}.");
 
+            IReadOnlyList<string> aktifPersonel = Array.Empty<string>();
+            if (!string.IsNullOrWhiteSpace(AktifPersonelFilePath))
+            {
+                try
+                {
+                    var (names, aktifLogs) = _aktifPersonelListesiService.Import(AktifPersonelFilePath);
+                    aktifPersonel = names;
+                    foreach (var l in aktifLogs) _loggingService.Info(l);
+                }
+                catch (Exception ex)
+                {
+                    _loggingService.Error($"Aktif personel listesi okunamadı: {ex.Message}");
+                }
+            }
+
             var grouped = _recordMergeService.GroupByPerson(assigned);
 
             foreach (var kv in grouped)
@@ -251,12 +313,21 @@ public sealed class MainViewModel : ObservableObject
                         case SiniflandirmaTipi.AcikKayit:
                             AcikKayitlar.Add(c);
                             break;
+                        case SiniflandirmaTipi.Calisiyor:
+                            Calisiyor.Add(c);
+                            break;
+                        case SiniflandirmaTipi.GirisYapmayan:
+                            GirisYapmayanlar.Add(c);
+                            break;
                         default:
                             Supheli.Add(c);
                             break;
                     }
                 }
             }
+
+            if (aktifPersonel.Count > 0 && sortedDates.Count > 0)
+                AppendGirisYapmayanAktifListe(aktifPersonel, assigned, sortedDates);
 
             RecalcStats();
             DosyaOzeti = _calismaOzetiService.Hesapla(sortedDates, TumKayitlar.ToList());
@@ -311,6 +382,8 @@ public sealed class MainViewModel : ObservableObject
                 FilteredOrAll(AcikKayitlar),
                 FilteredOrAll(Gunduz),
                 FilteredOrAll(Supheli),
+                FilteredOrAll(Calisiyor),
+                FilteredOrAll(GirisYapmayanlar),
                 personelFiltreNotu: filtreParam);
             var logExtra = filtreParam is null ? "tüm kayıtlar" : $"filtre: «{filtreParam}», {tum.Count} satır (TumKayitlar)";
             _loggingService.Info($"Excel'e aktarıldı: {dlg.FileName} ({logExtra})");
@@ -344,9 +417,60 @@ public sealed class MainViewModel : ObservableObject
         return TrCulture.Culture.CompareInfo.IndexOf(personelAdi, q, CompareOptions.IgnoreCase) >= 0;
     }
 
+    private void AppendGirisYapmayanAktifListe(
+        IReadOnlyList<string> aktifPersonel,
+        IReadOnlyList<ParsedRecord> assigned,
+        IReadOnlyList<DateOnly> sortedDates)
+    {
+        var lastIdx = sortedDates.Count - 1;
+        var sonGun = sortedDates[lastIdx];
+        var tr = StringComparer.Create(TrCulture.Culture, ignoreCase: true);
+
+        bool HasGirisSonGun(string personelKey)
+        {
+            foreach (var p in assigned)
+            {
+                if (!tr.Equals(p.PersonelAdiSoyadi, personelKey))
+                    continue;
+                if (p.DayIndex != lastIdx || p.GirisDateTime is null)
+                    continue;
+                return true;
+            }
+
+            return false;
+        }
+
+        foreach (var raw in aktifPersonel)
+        {
+            var name = TextNormalize.NormalizePersonName(raw);
+            if (string.IsNullOrEmpty(name))
+                continue;
+            if (HasGirisSonGun(name))
+                continue;
+
+            var rec = new ClassifiedRecord
+            {
+                PersonelAdiSoyadi = name,
+                GirisDateTime = null,
+                CikisDateTime = null,
+                GirisKapisi = null,
+                CikisKapisi = null,
+                ToplamSure = null,
+                SiniflandirmaTipi = SiniflandirmaTipi.GirisYapmayan,
+                VardiyaTuru = null,
+                Aciklama = $"Aktif personel listesinde; geçiş raporunun son günü ({sonGun:dd.MM.yyyy}) için giriş kaydı yok.",
+                SourceInfo = $"Son gün: {sonGun:dd.MM.yyyy}",
+                SourceRecords = Array.Empty<ParsedRecord>()
+            };
+            TumKayitlar.Add(rec);
+            GirisYapmayanlar.Add(rec);
+        }
+    }
+
     private void ClearAll()
     {
         ExcelFilePath = null;
+        AktifPersonelFilePath = null;
         PersonelArama = string.Empty;
         _loggingService.Clear();
         _loggingService.Info("Temizlendi. Yeni Excel dosyası seçebilirsiniz.");
@@ -365,6 +489,8 @@ public sealed class MainViewModel : ObservableObject
         AcikKayitlar.Clear();
         Gunduz.Clear();
         Supheli.Clear();
+        Calisiyor.Clear();
+        GirisYapmayanlar.Clear();
         RecalcStats();
         RefreshPersonelFilter();
     }
@@ -389,6 +515,8 @@ public sealed class MainViewModel : ObservableObject
         GunduzView.Refresh();
         SupheliView.Refresh();
         AcikKayitlarView.Refresh();
+        CalisiyorView.Refresh();
+        GirisYapmayanlarView.Refresh();
         OnPropertyChanged(nameof(AramaDurumuMetni));
         RefreshPersonelAramaOzeti();
     }
@@ -402,6 +530,8 @@ public sealed class MainViewModel : ObservableObject
         AcikKayitSayisi = AcikKayitlar.Count;
         GunduzSayisi = Gunduz.Count;
         SupheliSayisi = Supheli.Count;
+        CalisiyorSayisi = Calisiyor.Count;
+        GirisYapmayanSayisi = GirisYapmayanlar.Count;
         OnPropertyChanged(nameof(AramaDurumuMetni));
         RefreshPersonelAramaOzeti();
         RefreshCommands();

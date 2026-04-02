@@ -1,6 +1,6 @@
-using System.Configuration;
-using System.Data;
+using System.Globalization;
 using System.Windows;
+using VardiyaAnalizor.Helpers;
 
 namespace VardiyaAnalizor;
 
@@ -9,6 +9,12 @@ namespace VardiyaAnalizor;
 /// </summary>
 public partial class App : Application
 {
-    // Uygulama açılışında dosya/klasör oluşturulmaz (kurum bilgisayarları için).
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        var tr = TrCulture.Culture;
+        CultureInfo.DefaultThreadCurrentCulture = tr;
+        CultureInfo.DefaultThreadCurrentUICulture = tr;
+        base.OnStartup(e);
+    }
 }
 
