@@ -1,66 +1,107 @@
-# Vardiya Analizörü (Offline)
+# 🏢 Vardiya Analizörü (Offline)
 
-Bu proje, kurum içi personel parmak izi / geçiş Excel raporlarını (2 gün) offline analiz ederek personelleri:
+Kurum içi personel geçiş (parmak izi / kartlı sistem) verilerini analiz ederek vardiyalı çalışma düzenini doğru şekilde tespit etmek amacıyla geliştirilmiş offline çalışan bir Windows masaüstü uygulamasıdır.
 
-- Vardiyalı
-- Gündüz (aynı gün giriş/çıkış)
-- Şüpheli / Eksik
+---
 
-olarak sınıflandırır ve sonuçları ekranda gösterir. Ayrıca sonuçları yeni bir Excel dosyasına aktarır.
+## 📌 Problem
 
-## Gereksinimler
+Kurumda kullanılan geçiş sistemlerinde, özellikle gece vardiyalarında önemli bir veri problemi oluşmaktadır:
 
-- Windows
-- .NET SDK (8 veya üzeri). Proje `net8.0-windows` hedefler.
+- Personel akşam giriş yapar (örnek: 20:00)
+- Gece 00:00 sonrası sistem yeni günü başlatır
+- Personel sabah çıkış yaptığında (08:00), sistem bunu tekrar **giriş** olarak kaydeder
 
-## Çalıştırma
+Bu durum:
 
-```bash
-dotnet run --project .\VardiyaAnalizor\VardiyaAnalizor.csproj
-```
+- Vardiya kayıtlarının hatalı görünmesine  
+- Puantaj hesaplamalarının yanlış yapılmasına  
+- Manuel düzeltme ihtiyacına  
 
-Uygulama açılınca:
+neden olmaktadır.
 
-1. **1. Gün Excel Seç**
-2. **2. Gün Excel Seç**
-3. **Analiz Et**
-4. İsterseniz **Sonuçları Excel'e Aktar**
+---
 
-## Excel Formatı
+## 🎯 Çözüm
 
-Beklenen başlıklar (1. satır):
+Bu uygulama, Excel verilerini analiz ederek:
 
-- Personel Adı Soyadı
-- Giriş Tarihi
-- Giriş Saati
-- Giriş Kapısı
-- Çıkış Tarihi
-- Çıkış Saati
-- Çıkış Kapısı
-- İçeride Kalma Süresi
+- Gece vardiyalarını doğru şekilde tespit eder  
+- Gündüz mesaisi ile vardiyalı çalışmayı ayırır  
+- Hatalı yorumlanan kayıtları düzeltir  
+- Eksik / şüpheli kayıtları belirler  
 
-Not: Başlıklar bire bir uyuşmazsa uygulama uyarı log’u üretir; yine de okumaya çalışır.
+---
 
-## Kritik Kural (Gece vardiyası – sabah kayıt “giriş” görünür)
+## ⚙️ Özellikler
 
-Bazı parmak izi/kart sistemleri **00:00 sonrası yeni gün** başlattığı için, kişi:
+- 📊 Excel verisi üzerinden vardiya analizi  
+- 🔄 Günler arası veri eşleştirme  
+- 🌙 Gece vardiyası tespiti (00:00 sonrası düzeltme)  
+- 📋 Gündüz / vardiya / şüpheli ayrımı  
+- 📤 Sonuçları Excel’e aktarma  
+- 🔍 Personel bazlı filtreleme  
+- 🖥️ Tamamen offline çalışma  
 
-- Gün1 akşam **giriş** (örn. 20:00)
-- Gün2 sabah sistemde tekrar **giriş** gibi görünen kayıt (örn. 08:00)
+---
 
-üretebilir. Bu uygulama bu sabah kaydını **çıkış olarak yorumlar** ve kaydı **vardiya** olarak birleştirir.
+## 📸 Ekran Görüntüleri
 
-## Publish (Self-contained, Single-file EXE)
+### 🔹 Ana ekran
+![Ana Ekran](ana_ekran.png)
+
+---
+
+### 🔹 Excel rapor çıktısı
+![Excel](ornek.png)
+
+---
+
+### 🔹 Filtreleme ve sekmeler
+![Filtreler](filtreler.png)
+
+---
+
+### 🔹 Personel analiz ekranı
+![Personel](personel.png)
+
+---
+
+## 🧠 Nasıl Çalışır?
+
+Uygulama, klasik “giriş-çıkış” mantığıyla değil, **veri yorumlama mantığıyla** çalışır.
+
+Örnek:
+
+| Kayıt | Sistem Yorumu | Uygulama Yorumu |
+|------|-------------|----------------|
+| 20:00 | Giriş | Giriş |
+| 08:00 | Giriş | Çıkış |
+
+👉 Bu fark sayesinde vardiya doğru şekilde tespit edilir.
+
+---
+
+## 🛠️ Teknolojiler
+
+- C#
+- .NET 8
+- WPF (MVVM)
+- ClosedXML
+
+---
+
+## 🚀 Kurulum
+
+Herhangi bir kurulum gerektirmez.
+
+### Çalıştırmak için:
+1. `.exe` dosyasını indirin  
+2. Çift tıklayarak çalıştırın  
+
+---
+
+## 📦 Build
 
 ```bash
 dotnet publish -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true
-```
-
-Çıktı klasörü:
-
-`.\VardiyaAnalizor\bin\Release\net8.0-windows\win-x64\publish\`
-
-## Repo
-
-- GitHub: `https://github.com/atillamrcmk/vardiya_analizor.git`
-
