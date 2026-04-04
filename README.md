@@ -41,7 +41,23 @@ Bu uygulama, Excel verilerini analiz ederek:
 - 📋 Gündüz / vardiya / şüpheli ayrımı  
 - 📤 Sonuçları Excel’e aktarma  
 - 🔍 Personel bazlı filtreleme  
+- 👥 Aktif personel listesi ile karşılaştırma  
+- 🚫 Gün içinde kuruma giriş yapmayan personelleri tespit etme  
 - 🖥️ Tamamen offline çalışma  
+
+---
+
+## 👥 Aktif Personel Karşılaştırması
+
+Uygulama, isteğe bağlı olarak yüklenen aktif personel listesi ile geçiş raporunu karşılaştırır.
+
+Bu sayede:
+
+- Gün içinde kuruma giriş yapmayan personeller tespit edilir  
+- Aktif listede olup raporda görünmeyen kişiler ayrı olarak listelenir  
+- Eksik girişler kolayca analiz edilebilir  
+
+👉 Bu özellik, günlük personel kontrolü ve operasyonel takip açısından önemli kolaylık sağlar.
 
 ---
 
